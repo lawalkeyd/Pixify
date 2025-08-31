@@ -7,6 +7,9 @@ export async function action({ request }) {
 
   const data = await request.json();
   const { prompt, base64Image, productIds } = data;
+  
+  // Use default prompt if none provided
+  const finalPrompt = prompt || "come up with a professional ecommerce picture that would make this product double sales";
 
   // Parse productIds if it's a string
   const parsedProductIds =
@@ -33,7 +36,7 @@ export async function action({ request }) {
 
         // Add text prompt with variant
         promptContent.push({
-          text: `${prompt} (style variant ${i + 1})`,
+          text: `${finalPrompt} (style variant ${i + 1})`,
         });
 
         // Add base64 image if provided

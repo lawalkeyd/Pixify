@@ -1,5 +1,5 @@
 import { json } from "@remix-run/node";
-import { useLoaderData } from "@remix-run/react";
+import { useLoaderData, useNavigation } from "@remix-run/react";
 import { authenticate } from "../shopify.server";
 import AIImageForm from "../components/AiImageForm";
 
@@ -7,24 +7,45 @@ export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   const { shop } = session;
 
-  // GraphQL query to fetch products (first 50)
-  const query = `
-    {
-      products(first: 50) {
-        edges {
-          node {
-            id
-            title
-            handle
-            images(first: 1) {
-              edges { node { src } }
+  const url = new URL(request.url);
+  const searchQuery = url.searchParams.get("search") || "";
+
+  // GraphQL query to fetch products with optional search
+  const query = searchQuery
+    ? `
+      {
+        products(first: 4, query: "${searchQuery}") {
+          edges {
+            node {
+              id
+              title
+              handle
+              images(first: 1) {
+                edges { node { src } }
+              }
+              variants(first: 1) { edges { node { id } } }
             }
-            variants(first: 1) { edges { node { id } } }
           }
         }
       }
-    }
-  `;
+    `
+    : `
+      {
+        products(first: 4) {
+          edges {
+            node {
+              id
+              title
+              handle
+              images(first: 1) {
+                edges { node { src } }
+              }
+              variants(first: 1) { edges { node { id } } }
+            }
+          }
+        }
+      }
+    `;
 
   const response = await admin.graphql(query);
 
@@ -42,11 +63,19 @@ export const loader = async ({ request }) => {
     images: e.node.images.edges.map((i) => ({ src: i.node.src })),
   }));
 
-  return json({ products, shop });
+  return json({ products, shop, searchQuery });
 };
 
 export default function AdminAIImagesPage() {
-  const { products } = useLoaderData();
+  const { products, searchQuery } = useLoaderData();
+  const navigation = useNavigation();
+  const isSearching = navigation.state === "loading";
 
-  return <AIImageForm products={products} />;
+  return (
+    <AIImageForm
+      products={products}
+      searchQuery={searchQuery}
+      isSearching={isSearching}
+    />
+  );
 }

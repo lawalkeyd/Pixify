@@ -3,9 +3,9 @@ import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
 
 export const action = async ({ request }) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
   const { shop, accessToken } = session;
-  
+
   const data = await request.json();
   const { attachments } = data; // [{productId, base64}, ...]
 
@@ -14,7 +14,7 @@ export const action = async ({ request }) => {
   }
 
   const results = [];
-  
+
   for (const att of attachments) {
     try {
       const productId = att.productId;
@@ -34,13 +34,13 @@ export const action = async ({ request }) => {
       );
 
       const jsonRes = await res.json();
-      
+
       if (!res.ok) {
         console.error("Shopify upload failed", jsonRes);
         results.push({ productId, success: false, details: jsonRes });
         continue;
       }
-      
+
       // Record uploaded image in DB
       const img = jsonRes.image;
       await prisma.generatedImage.create({
@@ -51,7 +51,7 @@ export const action = async ({ request }) => {
           uploaded: true,
           shopifyImageId: img?.id?.toString() ?? null,
           prompt: "", // Add if needed
-        }
+        },
       });
 
       results.push({ productId, success: true, shopifyImage: img });

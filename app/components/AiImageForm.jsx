@@ -1,23 +1,24 @@
 // app/components/AIImageForm.tsx
 import { useState } from "react";
+import { Form } from "@remix-run/react";
 import {
   Page,
   Card,
   ResourceList,
   TextField,
   Button,
-  DropZone,
   Modal,
   BlockStack,
   InlineStack,
   Thumbnail,
   Text,
+  Spinner,
 } from "@shopify/polaris";
 
-export default function AIImageForm({ products }) {
+export default function AIImageForm({ products, searchQuery, isSearching }) {
   const [selected, setSelected] = useState([]);
   const [prompt, setPrompt] = useState("");
-  const [uploadedBase64, setUploadedBase64] = useState(null);
+  const [searchValue, setSearchValue] = useState(searchQuery || "");
   const [previewResults, setPreviewResults] = useState(null);
   const [openPreview, setOpenPreview] = useState(false);
   const [selectedMapping, setSelectedMapping] = useState({});
@@ -30,13 +31,6 @@ export default function AIImageForm({ products }) {
     );
   };
 
-  const handleDrop = async (files) => {
-    const file = files[0];
-    const buf = await file.arrayBuffer();
-    const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
-    setUploadedBase64(b64);
-  };
-
   const handleGenerate = async () => {
     if (selected.length === 0) return alert("Select at least one product.");
 
@@ -44,10 +38,10 @@ export default function AIImageForm({ products }) {
     try {
       // Get the first selected product's image
       const selectedProduct = products.find(p => selected.includes(p.id));
-      let imageToSend = uploadedBase64;
+      let imageToSend = null;
       
-      // If no image uploaded, use the first selected product's image
-      if (!imageToSend && selectedProduct?.images?.[0]?.src) {
+      // Use the first selected product's image
+      if (selectedProduct?.images?.[0]?.src) {
         // Convert product image URL to base64
         const response = await fetch(selectedProduct.images[0].src);
         const blob = await response.blob();
@@ -133,26 +127,29 @@ export default function AIImageForm({ products }) {
     <Page>
       <Card sectioned>
         <BlockStack gap="500">
-          <TextField
-            label="Image prompt"
-            value={prompt}
-            onChange={(v) => setPrompt(v)}
-            multiline
-            placeholder="E.g., Make product look like it's on a rustic wooden table..."
-          />
-          <DropZone onDrop={handleDrop} accept="image/*" allowMultiple={false}>
-            <DropZone.FileUpload />
-            {uploadedBase64 && (
-              <Thumbnail
-                size="large"
-                alt="uploaded"
-                source={`data:image/png;base64,${uploadedBase64}`}
-              />
-            )}
-          </DropZone>
+          <Form method="get">
+            <TextField
+              label="Search products"
+              name="search"
+              value={searchValue}
+              onChange={setSearchValue}
+              placeholder="Search for products..."
+              autoComplete="off"
+              connectedRight={
+                <Button submit primary>
+                  Search
+                </Button>
+              }
+            />
+          </Form>
 
-          <ResourceList
-            items={products}
+          {isSearching ? (
+            <div style={{ textAlign: "center", padding: "2rem" }}>
+              <Spinner accessibilityLabel="Loading products" size="large" />
+            </div>
+          ) : (
+            <ResourceList
+              items={products}
             renderItem={(item) => {
               const { id, title, images } = item;
               return (
@@ -181,10 +178,25 @@ export default function AIImageForm({ products }) {
                 </ResourceList.Item>
               );
             }}
+            />
+          )}
+
+          <TextField
+            label="Image prompt (optional)"
+            value={prompt}
+            onChange={(v) => setPrompt(v)}
+            multiline
+            placeholder="E.g., Make product look like it's on a rustic wooden table... Leave empty to use default styling"
+            helpText="Optional: Customize how the AI generates images. If left empty, standard product photography will be used."
           />
 
-          <Button onClick={handleGenerate} primary loading={isGenerating}>
-            Generate
+          <Button 
+            onClick={handleGenerate} 
+            primary 
+            loading={isGenerating}
+            disabled={selected.length === 0}
+          >
+            Generate Images for {selected.length} Product{selected.length !== 1 ? 's' : ''}
           </Button>
         </BlockStack>
       </Card>
