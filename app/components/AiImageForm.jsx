@@ -21,7 +21,7 @@ export default function AIImageForm({ products, searchQuery, isSearching }) {
   const [searchValue, setSearchValue] = useState(searchQuery || "");
   const [previewResults, setPreviewResults] = useState(null);
   const [openPreview, setOpenPreview] = useState(false);
-  const [selectedMapping, setSelectedMapping] = useState({});
+  const [selectedMapping, setSelectedMapping] = useState({}); // productId -> array of selected candidate indices
   const [isGenerating, setIsGenerating] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
 
@@ -37,9 +37,9 @@ export default function AIImageForm({ products, searchQuery, isSearching }) {
     setIsGenerating(true);
     try {
       // Get the first selected product's image
-      const selectedProduct = products.find(p => selected.includes(p.id));
+      const selectedProduct = products.find((p) => selected.includes(p.id));
       let imageToSend = null;
-      
+
       // Use the first selected product's image
       if (selectedProduct?.images?.[0]?.src) {
         // Convert product image URL to base64
@@ -48,7 +48,7 @@ export default function AIImageForm({ products, searchQuery, isSearching }) {
         const reader = new FileReader();
         imageToSend = await new Promise((resolve) => {
           reader.onloadend = () => {
-            const base64data = reader.result.split(',')[1];
+            const base64data = reader.result.split(",")[1];
             resolve(base64data);
           };
           reader.readAsDataURL(blob);
@@ -83,26 +83,23 @@ export default function AIImageForm({ products, searchQuery, isSearching }) {
   const handleAttachSelected = async () => {
     setIsAttaching(true);
     try {
-      // Build attach payload: productId -> chosen candidate index
+      // Build attach payload: productId -> array of chosen images
       const attachments = Object.entries(selectedMapping).map(
-        ([productId, idx]) => ({
-          productId,
-          candidateIndex: idx,
-          // find base64 from previewResults
-        }),
+        ([productId, indices]) => {
+          const productObj = previewResults.find(
+            (r) => r.productId === productId,
+          );
+          // Support both single selection (number) and multiple selection (array)
+          const selectedIndices = Array.isArray(indices) ? indices : [indices];
+          return {
+            productId,
+            images: selectedIndices.map((idx) => productObj.candidates[idx]),
+          };
+        },
       );
 
-      // Compose payload with actual base64 strings
       const payload = {
-        attachments: attachments.map((a) => {
-          const productObj = previewResults.find(
-            (r) => r.productId === a.productId,
-          );
-          return {
-            productId: a.productId,
-            base64: productObj.candidates[a.candidateIndex],
-          };
-        }),
+        attachments,
       };
 
       const res = await fetch("/api/attach-image", {
@@ -150,34 +147,34 @@ export default function AIImageForm({ products, searchQuery, isSearching }) {
           ) : (
             <ResourceList
               items={products}
-            renderItem={(item) => {
-              const { id, title, images } = item;
-              return (
-                <ResourceList.Item id={id} accessibilityLabel={title}>
-                  <InlineStack align="space-between">
-                    <InlineStack gap="300" align="center">
-                      <Thumbnail
-                        source={images[0]?.src || undefined}
-                        alt={title}
-                        size="small"
-                      />
-                      <div>
-                        <h3>{title}</h3>
-                        <Text variant="bodySm" as="p">
-                          {id}
-                        </Text>
-                      </div>
+              renderItem={(item) => {
+                const { id, title, images } = item;
+                return (
+                  <ResourceList.Item id={id} accessibilityLabel={title}>
+                    <InlineStack align="space-between">
+                      <InlineStack gap="300" align="center">
+                        <Thumbnail
+                          source={images[0]?.src || undefined}
+                          alt={title}
+                          size="small"
+                        />
+                        <div>
+                          <h3>{title}</h3>
+                          <Text variant="bodySm" as="p">
+                            {id}
+                          </Text>
+                        </div>
+                      </InlineStack>
+                      <Button
+                        onClick={() => toggleSelect(id)}
+                        primary={selected.includes(id)}
+                      >
+                        {selected.includes(id) ? "Selected" : "Select"}
+                      </Button>
                     </InlineStack>
-                    <Button
-                      onClick={() => toggleSelect(id)}
-                      primary={selected.includes(id)}
-                    >
-                      {selected.includes(id) ? "Selected" : "Select"}
-                    </Button>
-                  </InlineStack>
-                </ResourceList.Item>
-              );
-            }}
+                  </ResourceList.Item>
+                );
+              }}
             />
           )}
 
@@ -190,13 +187,14 @@ export default function AIImageForm({ products, searchQuery, isSearching }) {
             helpText="Optional: Customize how the AI generates images. If left empty, standard product photography will be used."
           />
 
-          <Button 
-            onClick={handleGenerate} 
-            primary 
+          <Button
+            onClick={handleGenerate}
+            primary
             loading={isGenerating}
             disabled={selected.length === 0}
           >
-            Generate Images for {selected.length} Product{selected.length !== 1 ? 's' : ''}
+            Generate Images for {selected.length} Product
+            {selected.length !== 1 ? "s" : ""}
           </Button>
         </BlockStack>
       </Card>
@@ -216,32 +214,95 @@ export default function AIImageForm({ products, searchQuery, isSearching }) {
             {previewResults?.map((pr) => (
               <Card key={pr.productId} sectioned>
                 <h4>Product {pr.productId}</h4>
-                <InlineStack gap="300">
-                  {pr.candidates.map((b64, idx) => (
-                    <div key={idx} style={{ textAlign: "center" }}>
-                      <img
-                        src={`data:image/png;base64,${b64}`}
-                        alt={`candidate-${idx}`}
-                        style={{
-                          maxWidth: 160,
-                          maxHeight: 160,
-                          cursor: "pointer",
-                          border:
-                            selectedMapping[pr.productId] === idx
-                              ? "2px solid #0b6cff"
-                              : "2px solid transparent",
-                        }}
-                        onClick={() =>
-                          setSelectedMapping((m) => ({
-                            ...m,
-                            [pr.productId]: idx,
-                          }))
-                        }
-                      />
-                      <div>Variant {idx + 1}</div>
-                    </div>
-                  ))}
-                </InlineStack>
+                <BlockStack gap="200">
+                  <Text variant="bodyMd" tone="subdued">
+                    Click to select one or more images. Hold Cmd/Ctrl to select
+                    multiple.
+                  </Text>
+                  <InlineStack gap="300" wrap={true}>
+                    {pr.candidates.map((b64, idx) => {
+                      const currentSelection =
+                        selectedMapping[pr.productId] || [];
+                      const isSelected = Array.isArray(currentSelection)
+                        ? currentSelection.includes(idx)
+                        : currentSelection === idx;
+
+                      return (
+                        <div key={idx} style={{ textAlign: "center" }}>
+                          <img
+                            src={`data:image/png;base64,${b64}`}
+                            alt={`candidate-${idx}`}
+                            style={{
+                              maxWidth: 160,
+                              maxHeight: 160,
+                              cursor: "pointer",
+                              border: isSelected
+                                ? "3px solid #0b6cff"
+                                : "2px solid #e1e3e5",
+                              borderRadius: "4px",
+                              opacity: isSelected ? 1 : 0.8,
+                            }}
+                            onClick={(e) => {
+                              const isMultiSelect = e.metaKey || e.ctrlKey;
+                              setSelectedMapping((m) => {
+                                const current = m[pr.productId] || [];
+                                const currentArray = Array.isArray(current)
+                                  ? current
+                                  : [current].filter((v) => v !== undefined);
+
+                                if (isMultiSelect) {
+                                  // Multi-select mode: toggle the clicked image
+                                  if (currentArray.includes(idx)) {
+                                    return {
+                                      ...m,
+                                      [pr.productId]: currentArray.filter(
+                                        (i) => i !== idx,
+                                      ),
+                                    };
+                                  } else {
+                                    return {
+                                      ...m,
+                                      [pr.productId]: [...currentArray, idx],
+                                    };
+                                  }
+                                } else {
+                                  // Single select mode: replace selection
+                                  return {
+                                    ...m,
+                                    [pr.productId]: [idx],
+                                  };
+                                }
+                              });
+                            }}
+                          />
+                          <div
+                            style={{
+                              marginTop: "4px",
+                              fontWeight: isSelected ? "bold" : "normal",
+                              color: isSelected ? "#0b6cff" : "inherit",
+                            }}
+                          >
+                            Variant {idx + 1}
+                            {isSelected && " ✓"}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </InlineStack>
+                  <Text variant="bodySm" tone="subdued">
+                    {(() => {
+                      const selection = selectedMapping[pr.productId] || [];
+                      const count = Array.isArray(selection)
+                        ? selection.length
+                        : selection !== undefined
+                          ? 1
+                          : 0;
+                      return count > 0
+                        ? `${count} image${count !== 1 ? "s" : ""} selected`
+                        : "No images selected";
+                    })()}
+                  </Text>
+                </BlockStack>
               </Card>
             ))}
           </BlockStack>
