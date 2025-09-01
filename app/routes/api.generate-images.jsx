@@ -1,15 +1,24 @@
 import { json } from "@remix-run/node";
-import { authenticate } from "../shopify.server";
+import {
+  authenticate,
+  STARTER_PLAN,
+  GROWTH_PLAN,
+  SCALE_PLAN,
+} from "../shopify.server";
 import { GoogleGenAI } from "@google/genai";
+import { checkUsageLimit, incrementUsage } from "../billing.server";
 
 export async function action({ request }) {
-  await authenticate.admin(request);
+  const { session, billing } = await authenticate.admin(request);
+  const { shop } = session;
 
   const data = await request.json();
   const { prompt, base64Image, productIds } = data;
-  
+
   // Use default prompt if none provided
-  const finalPrompt = prompt || "come up with a professional ecommerce picture that would make this product double sales";
+  const finalPrompt =
+    prompt ||
+    "come up with a professional ecommerce picture that would make this product double sales";
 
   // Parse productIds if it's a string
   const parsedProductIds =
@@ -23,8 +32,51 @@ export async function action({ request }) {
     return json({ error: "Google API key not configured" }, { status: 500 });
   }
 
+  // Check current billing subscription
+  const { hasActivePayment, appSubscriptions } = await billing.check();
+
+  // Determine current plan
+  let currentPlan = null;
+  console.log("hasActivePayment", hasActivePayment);
+  console.log("appSubscriptions", appSubscriptions);
+  if (hasActivePayment && appSubscriptions.length > 0) {
+    const activeSub = appSubscriptions[0];
+    console.log("activeSub", activeSub);
+    if (activeSub.name === STARTER_PLAN) currentPlan = STARTER_PLAN;
+    else if (activeSub.name === GROWTH_PLAN) currentPlan = GROWTH_PLAN;
+    else if (activeSub.name === SCALE_PLAN) currentPlan = SCALE_PLAN;
+  }
+
+  if (!currentPlan) {
+    return json(
+      {
+        error:
+          "No active subscription. Please subscribe to a plan to generate images.",
+        requiresBilling: true,
+      },
+      { status: 403 },
+    );
+  }
+
+  // Check usage limit before generating
+  const totalImagesToGenerate = parsedProductIds.length * 3; // 3 variants per product
+  const usageCheck = await checkUsageLimit(shop, currentPlan);
+
+  if (!usageCheck.allowed || usageCheck.remaining < totalImagesToGenerate) {
+    return json(
+      {
+        error: `Usage limit reached. You have ${usageCheck.remaining} images remaining out of ${usageCheck.limit} for this month.`,
+        usage: usageCheck.usage,
+        limit: usageCheck.limit,
+        remaining: usageCheck.remaining,
+      },
+      { status: 429 },
+    );
+  }
+
   const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY });
   const results = [];
+  let totalGenerated = 0;
 
   for (const productId of parsedProductIds) {
     try {
@@ -71,6 +123,7 @@ export async function action({ request }) {
         // Add the generated image or fallback
         if (generatedBase64) {
           candidates.push(generatedBase64);
+          totalGenerated++;
         } else if (base64Image) {
           // Fallback to original image if no generation
           candidates.push(base64Image);
@@ -90,5 +143,10 @@ export async function action({ request }) {
     }
   }
 
-  return json({ success: true, results });
+  // Track usage for generated images
+  if (totalGenerated > 0) {
+    await incrementUsage(shop, totalGenerated);
+  }
+
+  return json({ success: true, results, imagesGenerated: totalGenerated });
 }

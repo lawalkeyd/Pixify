@@ -7,6 +7,16 @@ import {
 import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
 import prisma from "./db.server";
 
+export const STARTER_PLAN = "Starter";
+export const GROWTH_PLAN = "Growth";
+export const SCALE_PLAN = "Scale";
+
+export const PLAN_LIMITS = {
+  [STARTER_PLAN]: { images: 100, price: 19 },
+  [GROWTH_PLAN]: { images: 500, price: 49 },
+  [SCALE_PLAN]: { images: 2000, price: 99 },
+};
+
 const shopify = shopifyApp({
   apiKey: process.env.SHOPIFY_API_KEY,
   apiSecretKey: process.env.SHOPIFY_API_SECRET || "",

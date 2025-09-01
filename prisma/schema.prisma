@@ -42,3 +42,14 @@ model GeneratedImage {
   uploaded  Boolean  @default(false)
   shopifyImageId String? // optional Shopify image id returned
 }
+
+model Usage {
+  id         String   @id @default(cuid())
+  shop       String
+  month      String   // Format: YYYY-MM
+  imagesUsed Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  
+  @@unique([shop, month])
+}
